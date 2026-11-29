@@ -10,6 +10,9 @@ import {
   ArrowLeft,
   Calendar,
   Image as ImageIcon,
+  CreditCard,
+  Smartphone,
+  Wallet,
 } from 'lucide-react';
 import api from '../../services/api';
 
@@ -24,12 +27,16 @@ export default function DoctorProfileView() {
   const [comment, setComment] = useState('');
   const [submittingReview, setSubmittingReview] = useState(false);
 
-  // Booking Modal state
+  // Booking & Payment Modal state
   const [showBooking, setShowBooking] = useState(false);
+  const [processingPayment, setProcessingPayment] = useState(false);
+  const [upiId, setUpiId] = useState('');
+  const [cardNumber, setCardNumber] = useState('');
   const [bookingForm, setBookingForm] = useState({
     appointmentDate: '',
     timeSlot: '10:00 AM',
     consultationType: 'In-Clinic Visit',
+    paymentMethod: 'Pay at Clinic',
     symptoms: '',
   });
 
@@ -47,6 +54,17 @@ export default function DoctorProfileView() {
   useEffect(() => {
     fetchDoctor();
   }, [id]);
+
+  const handleModeChange = (mode) => {
+    setBookingForm({
+      ...bookingForm,
+      consultationType: mode,
+      paymentMethod:
+        mode === 'Online Tele-Consultation' && bookingForm.paymentMethod === 'Pay at Clinic'
+          ? 'UPI / QR'
+          : bookingForm.paymentMethod,
+    });
+  };
 
   const handleReviewSubmit = async (e) => {
     e.preventDefault();
@@ -66,15 +84,37 @@ export default function DoctorProfileView() {
 
   const handleBookSubmit = async (e) => {
     e.preventDefault();
+
+    const isOnlinePay = bookingForm.paymentMethod !== 'Pay at Clinic';
+    if (bookingForm.paymentMethod === 'UPI / QR' && !upiId.trim()) {
+      alert('Please enter your UPI ID (e.g. mohit@okicici)');
+      return;
+    }
+    if (bookingForm.paymentMethod === 'Debit / Credit Card' && cardNumber.trim().length < 12) {
+      alert('Please enter a valid 12-16 digit card number');
+      return;
+    }
+
+    setProcessingPayment(true);
     try {
+      const txnId = isOnlinePay ? `TXN${Date.now().toString().slice(-8)}` : '';
       await api.post('/appointments', {
         doctorId: doctor._id,
         ...bookingForm,
+        paymentStatus: isOnlinePay ? 'Paid' : 'Pending',
+        transactionId: txnId,
       });
-      alert(`Appointment booked with Dr. ${doctor.name} (${bookingForm.consultationType})!`);
+
+      alert(
+        isOnlinePay
+          ? `Payment of ₹${doctor.consultationFee || 500} Successful! (Txn ID: ${txnId})\nAppointment Confirmed with Dr. ${doctor.name}.`
+          : `Appointment Booked with Dr. ${doctor.name}! Please pay ₹${doctor.consultationFee || 500} at the clinic.`
+      );
       navigate('/patient/dashboard');
     } catch (error) {
       alert(error.response?.data?.message || 'Booking failed');
+    } finally {
+      setProcessingPayment(false);
     }
   };
 
@@ -207,7 +247,6 @@ export default function DoctorProfileView() {
       <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-6 space-y-6">
         <h2 className="text-lg font-bold text-slate-900">Patient Reviews & Clinic Feedback</h2>
 
-        {/* Add Review Form */}
         <form onSubmit={handleReviewSubmit} className="bg-slate-50 p-4 rounded-xl border border-slate-200 space-y-3">
           <div className="flex items-center justify-between">
             <span className="text-sm font-medium text-slate-700">Rate your clinic/doctor experience:</span>
@@ -240,7 +279,6 @@ export default function DoctorProfileView() {
           </button>
         </form>
 
-        {/* Reviews List */}
         <div className="divide-y divide-slate-200">
           {!doctor.reviews || doctor.reviews.length === 0 ? (
             <p className="text-sm text-slate-500 py-4 text-center">No reviews yet. Be the first to review!</p>
@@ -260,54 +298,58 @@ export default function DoctorProfileView() {
         </div>
       </div>
 
-      {/* Appointment Booking Modal */}
+      {/* Appointment Booking & Payment Modal */}
       {showBooking && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
-          <div className="bg-white rounded-xl max-w-md w-full p-6 shadow-xl">
-            <h3 className="text-lg font-bold text-slate-900">Book Appointment — Dr. {doctor.name}</h3>
-            <p className="text-xs text-slate-500 mb-4">{doctor.clinicName} • {doctor.clinicAddress}</p>
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50 overflow-y-auto">
+          <div className="bg-white rounded-xl max-w-md w-full p-6 shadow-xl my-8">
+            <h3 className="text-lg font-bold text-slate-900">Book & Pay — Dr. {doctor.name}</h3>
+            <p className="text-xs text-slate-500 mb-4">
+              {doctor.clinicName} • Fee: <span className="font-bold text-teal-700">₹{doctor.consultationFee || 500}</span>
+            </p>
 
-            <form onSubmit={handleBookSubmit} className="space-y-4">
+            <form onSubmit={handleBookSubmit} className="space-y-3.5">
               <div>
-                <label className="block text-sm font-medium text-slate-700 mb-1">Consultation Mode</label>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Consultation Mode</label>
                 <select
                   className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white"
                   value={bookingForm.consultationType}
-                  onChange={(e) => setBookingForm({ ...bookingForm, consultationType: e.target.value })}
+                  onChange={(e) => handleModeChange(e.target.value)}
                 >
                   <option value="In-Clinic Visit">🏥 In-Clinic Visit (Visit Doctor's Clinic)</option>
                   <option value="Online Tele-Consultation">💻 Online Tele-Consultation (From Home)</option>
                 </select>
               </div>
 
-              <div>
-                <label className="block text-sm font-medium text-slate-700 mb-1">Select Date</label>
-                <input
-                  type="date"
-                  required
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm"
-                  value={bookingForm.appointmentDate}
-                  onChange={(e) => setBookingForm({ ...bookingForm, appointmentDate: e.target.value })}
-                />
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">Select Date</label>
+                  <input
+                    type="date"
+                    required
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm"
+                    value={bookingForm.appointmentDate}
+                    onChange={(e) => setBookingForm({ ...bookingForm, appointmentDate: e.target.value })}
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">Time Slot</label>
+                  <select
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white"
+                    value={bookingForm.timeSlot}
+                    onChange={(e) => setBookingForm({ ...bookingForm, timeSlot: e.target.value })}
+                  >
+                    <option>10:00 AM</option>
+                    <option>11:30 AM</option>
+                    <option>02:00 PM</option>
+                    <option>04:30 PM</option>
+                    <option>06:00 PM</option>
+                  </select>
+                </div>
               </div>
 
               <div>
-                <label className="block text-sm font-medium text-slate-700 mb-1">Arrival / Consultation Time Slot</label>
-                <select
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white"
-                  value={bookingForm.timeSlot}
-                  onChange={(e) => setBookingForm({ ...bookingForm, timeSlot: e.target.value })}
-                >
-                  <option>10:00 AM</option>
-                  <option>11:30 AM</option>
-                  <option>02:00 PM</option>
-                  <option>04:30 PM</option>
-                  <option>06:00 PM</option>
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-sm font-medium text-slate-700 mb-1">Symptoms / Reason</label>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Symptoms / Reason</label>
                 <textarea
                   required
                   rows="2"
@@ -318,19 +360,93 @@ export default function DoctorProfileView() {
                 />
               </div>
 
+              {/* Payment Method Selection */}
+              <div className="bg-slate-50 p-3.5 rounded-xl border border-slate-200 space-y-2.5">
+                <label className="block text-xs font-bold text-slate-700">
+                  Select Payment Method (₹{doctor.consultationFee || 500})
+                </label>
+
+                <div className="grid grid-cols-1 gap-2 text-xs">
+                  {bookingForm.consultationType === 'In-Clinic Visit' && (
+                    <label className="flex items-center gap-2 p-2 bg-white border rounded-lg cursor-pointer">
+                      <input
+                        type="radio"
+                        name="payMethod"
+                        checked={bookingForm.paymentMethod === 'Pay at Clinic'}
+                        onChange={() => setBookingForm({ ...bookingForm, paymentMethod: 'Pay at Clinic' })}
+                      />
+                      <Wallet className="w-4 h-4 text-amber-600" />
+                      <span className="font-medium">Pay at Clinic (Cash / QR at Reception)</span>
+                    </label>
+                  )}
+
+                  <label className="flex items-center gap-2 p-2 bg-white border rounded-lg cursor-pointer">
+                    <input
+                      type="radio"
+                      name="payMethod"
+                      checked={bookingForm.paymentMethod === 'UPI / QR'}
+                      onChange={() => setBookingForm({ ...bookingForm, paymentMethod: 'UPI / QR' })}
+                    />
+                    <Smartphone className="w-4 h-4 text-teal-600" />
+                    <span className="font-medium">Pay Online via UPI (GPay / PhonePe / Paytm)</span>
+                  </label>
+
+                  <label className="flex items-center gap-2 p-2 bg-white border rounded-lg cursor-pointer">
+                    <input
+                      type="radio"
+                      name="payMethod"
+                      checked={bookingForm.paymentMethod === 'Debit / Credit Card'}
+                      onChange={() => setBookingForm({ ...bookingForm, paymentMethod: 'Debit / Credit Card' })}
+                    />
+                    <CreditCard className="w-4 h-4 text-indigo-600" />
+                    <span className="font-medium">Pay Online via Debit / Credit Card</span>
+                  </label>
+                </div>
+
+                {bookingForm.paymentMethod === 'UPI / QR' && (
+                  <input
+                    type="text"
+                    placeholder="Enter UPI ID (e.g., name@okaxis)"
+                    value={upiId}
+                    onChange={(e) => setUpiId(e.target.value)}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs bg-white"
+                  />
+                )}
+
+                {bookingForm.paymentMethod === 'Debit / Credit Card' && (
+                  <div className="space-y-2">
+                    <input
+                      type="text"
+                      maxLength="16"
+                      placeholder="Card Number (16 digits)"
+                      value={cardNumber}
+                      onChange={(e) => setCardNumber(e.target.value)}
+                      className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs bg-white"
+                    />
+                    <div className="grid grid-cols-2 gap-2">
+                      <input type="text" placeholder="MM/YY" className="px-3 py-1.5 border border-slate-300 rounded-lg text-xs bg-white" />
+                      <input type="password" maxLength="3" placeholder="CVV" className="px-3 py-1.5 border border-slate-300 rounded-lg text-xs bg-white" />
+                    </div>
+                  </div>
+                )}
+              </div>
+
               <div className="flex justify-end gap-2 pt-2">
                 <button
                   type="button"
                   onClick={() => setShowBooking(false)}
                   className="px-4 py-2 text-sm text-slate-600 hover:bg-slate-100 rounded-lg cursor-pointer"
                 >
-                  Cancel
+                  Close
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 text-sm bg-teal-600 text-white rounded-lg hover:bg-teal-700 font-medium cursor-pointer"
+                  disabled={processingPayment}
+                  className="px-5 py-2 text-sm bg-teal-600 text-white rounded-lg hover:bg-teal-700 font-semibold cursor-pointer"
                 >
-                  Confirm Slot
+                  {bookingForm.paymentMethod === 'Pay at Clinic'
+                    ? 'Confirm Clinic Booking'
+                    : `Pay ₹${doctor.consultationFee || 500} & Book`}
                 </button>
               </div>
             </form>

@@ -60,6 +60,14 @@ const userSchema = new mongoose.Schema(
         type: String,
       },
     ],
+    licenseNumber: {
+      type: String,
+      default: '',
+    },
+    certificateUrl: {
+      type: String,
+      default: '',
+    },
     reviews: [
       {
         patientName: String,

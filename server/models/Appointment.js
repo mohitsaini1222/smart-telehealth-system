@@ -30,6 +30,24 @@ const appointmentSchema = new mongoose.Schema(
       required: true,
       trim: true,
     },
+    amountPaid: {
+      type: Number,
+      default: 500,
+    },
+    paymentMethod: {
+      type: String,
+      enum: ['Pay at Clinic', 'UPI / QR', 'Debit / Credit Card'],
+      default: 'Pay at Clinic',
+    },
+    paymentStatus: {
+      type: String,
+      enum: ['Pending', 'Paid', 'Refunded'],
+      default: 'Pending',
+    },
+    transactionId: {
+      type: String,
+      default: '',
+    },
     status: {
       type: String,
       enum: ['Pending', 'Confirmed', 'Completed', 'Cancelled'],

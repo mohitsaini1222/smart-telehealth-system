@@ -1,6 +1,20 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Search, Calendar, Clock, Stethoscope, FileText, Printer, Activity, MapPin, Star } from 'lucide-react';
+import {
+  Search,
+  Calendar,
+  Clock,
+  Stethoscope,
+  FileText,
+  Printer,
+  Activity,
+  MapPin,
+  Star,
+  CreditCard,
+  Smartphone,
+  Wallet,
+  XCircle,
+} from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import api from '../../services/api';
 
@@ -14,10 +28,13 @@ export default function PatientDashboard() {
   const [selectedDoctor, setSelectedDoctor] = useState(null);
   const [selectedRx, setSelectedRx] = useState(null);
 
+  const [upiId, setUpiId] = useState('');
+  const [cardNumber, setCardNumber] = useState('');
   const [bookingForm, setBookingForm] = useState({
     appointmentDate: '',
     timeSlot: '10:00 AM',
     consultationType: 'In-Clinic Visit',
+    paymentMethod: 'Pay at Clinic',
     symptoms: '',
   });
   const [message, setMessage] = useState('');
@@ -60,25 +77,75 @@ export default function PatientDashboard() {
     fetchDoctors(search);
   };
 
+  const handleModeChange = (mode) => {
+    setBookingForm({
+      ...bookingForm,
+      consultationType: mode,
+      paymentMethod:
+        mode === 'Online Tele-Consultation' && bookingForm.paymentMethod === 'Pay at Clinic'
+          ? 'UPI / QR'
+          : bookingForm.paymentMethod,
+    });
+  };
+
   const handleBookSubmit = async (e) => {
     e.preventDefault();
+    const isOnlinePay = bookingForm.paymentMethod !== 'Pay at Clinic';
+
+    if (bookingForm.paymentMethod === 'UPI / QR' && !upiId.trim()) {
+      alert('Please enter your UPI ID (e.g. name@okicici)');
+      return;
+    }
+    if (bookingForm.paymentMethod === 'Debit / Credit Card' && cardNumber.trim().length < 12) {
+      alert('Please enter a valid card number');
+      return;
+    }
+
     try {
+      const txnId = isOnlinePay ? `TXN${Date.now().toString().slice(-8)}` : '';
       await api.post('/appointments', {
         doctorId: selectedDoctor._id,
         ...bookingForm,
+        paymentStatus: isOnlinePay ? 'Paid' : 'Pending',
+        transactionId: txnId,
       });
-      setMessage(`Appointment booked (${bookingForm.consultationType}) with Dr. ${selectedDoctor.name}!`);
+
+      setMessage(
+        isOnlinePay
+          ? `Payment of ₹${selectedDoctor.consultationFee || 500} Received (Txn: ${txnId})! Appointment booked with Dr. ${selectedDoctor.name}.`
+          : `Appointment booked with Dr. ${selectedDoctor.name}! Please pay ₹${selectedDoctor.consultationFee || 500} at the clinic.`
+      );
       setSelectedDoctor(null);
-      setBookingForm({ appointmentDate: '', timeSlot: '10:00 AM', consultationType: 'In-Clinic Visit', symptoms: '' });
+      setUpiId('');
+      setCardNumber('');
+      setBookingForm({
+        appointmentDate: '',
+        timeSlot: '10:00 AM',
+        consultationType: 'In-Clinic Visit',
+        paymentMethod: 'Pay at Clinic',
+        symptoms: '',
+      });
       fetchAppointments();
     } catch (error) {
       alert(error.response?.data?.message || 'Booking failed');
     }
   };
 
-  const handleCancelAppointment = async (aptId) => {
+  const handleCancelAppointment = async (apt) => {
+    const confirmMsg =
+      apt.paymentStatus === 'Paid'
+        ? 'Are you sure you want to cancel this booking? Your online payment will be refunded automatically and the slot will be released.'
+        : 'Are you sure you want to cancel this appointment?';
+
+    if (!window.confirm(confirmMsg)) return;
+
     try {
-      await api.put(`/appointments/${aptId}/status`, { status: 'Cancelled' });
+      await api.put(`/appointments/${apt._id}/status`, { status: 'Cancelled' });
+      setMessage(
+        apt.paymentStatus === 'Paid'
+          ? 'Appointment cancelled. Your online payment has been marked for Refund!'
+          : 'Appointment cancelled and time slot released.'
+      );
       fetchAppointments();
     } catch (error) {
       alert('Failed to cancel appointment');
@@ -93,7 +160,7 @@ export default function PatientDashboard() {
       </div>
 
       {message && (
-        <div className="bg-emerald-50 border border-emerald-200 text-emerald-700 px-4 py-3 rounded-lg text-sm">
+        <div className="bg-emerald-50 border border-emerald-200 text-emerald-700 px-4 py-3 rounded-lg text-sm font-medium">
           {message}
         </div>
       )}
@@ -210,10 +277,10 @@ export default function PatientDashboard() {
         </div>
       </div>
 
-      {/* My Appointments List */}
+      {/* My Appointments List with Payment & Cancellation */}
       <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
         <div className="px-6 py-4 border-b border-slate-200">
-          <h2 className="text-lg font-semibold text-slate-900">My Appointments</h2>
+          <h2 className="text-lg font-semibold text-slate-900">My Appointments & Payments</h2>
         </div>
 
         <div className="divide-y divide-slate-200">
@@ -225,19 +292,44 @@ export default function PatientDashboard() {
                 <div>
                   <div className="flex flex-wrap items-center gap-2">
                     <p className="font-semibold text-slate-900">
-                      Dr. {apt.doctor?.name} <span className="text-xs font-normal text-slate-500">({apt.doctor?.specialization})</span>
+                      Dr. {apt.doctor?.name}{' '}
+                      <span className="text-xs font-normal text-slate-500">({apt.doctor?.specialization})</span>
                     </p>
                     <span className="text-xs bg-purple-50 text-purple-700 px-2 py-0.5 rounded font-medium">
                       {apt.consultationType || 'In-Clinic Visit'}
                     </span>
+                    <span
+                      className={`text-xs px-2 py-0.5 rounded font-semibold ${
+                        apt.paymentStatus === 'Paid'
+                          ? 'bg-emerald-50 text-emerald-700'
+                          : apt.paymentStatus === 'Refunded'
+                          ? 'bg-indigo-50 text-indigo-700'
+                          : 'bg-slate-100 text-slate-700'
+                      }`}
+                    >
+                      ₹{apt.amountPaid || apt.doctor?.consultationFee || 500} •{' '}
+                      {apt.paymentStatus === 'Paid'
+                        ? `Paid Online (${apt.paymentMethod})`
+                        : apt.paymentStatus === 'Refunded'
+                        ? 'Refunded'
+                        : 'Pay at Clinic'}
+                    </span>
                   </div>
+
                   <p className="text-xs text-slate-500 mt-0.5">
                     Clinic: {apt.doctor?.clinicName} — {apt.doctor?.clinicAddress}
                   </p>
                   <p className="text-sm text-slate-600 mt-0.5">Symptoms: {apt.symptoms}</p>
-                  <div className="flex items-center gap-4 text-xs text-slate-500 mt-1.5">
-                    <span className="flex items-center gap-1"><Calendar className="w-3.5 h-3.5" /> {apt.appointmentDate}</span>
-                    <span className="flex items-center gap-1"><Clock className="w-3.5 h-3.5" /> Arrival Time: {apt.timeSlot}</span>
+                  <div className="flex flex-wrap items-center gap-4 text-xs text-slate-500 mt-1.5">
+                    <span className="flex items-center gap-1">
+                      <Calendar className="w-3.5 h-3.5" /> {apt.appointmentDate}
+                    </span>
+                    <span className="flex items-center gap-1">
+                      <Clock className="w-3.5 h-3.5" /> Time: {apt.timeSlot}
+                    </span>
+                    {apt.transactionId && (
+                      <span className="font-mono text-slate-600">Txn ID: {apt.transactionId}</span>
+                    )}
                   </div>
                 </div>
 
@@ -256,12 +348,12 @@ export default function PatientDashboard() {
                     {apt.status}
                   </span>
 
-                  {apt.status === 'Pending' && (
+                  {(apt.status === 'Pending' || apt.status === 'Confirmed') && (
                     <button
-                      onClick={() => handleCancelAppointment(apt._id)}
-                      className="px-2.5 py-1 text-xs bg-rose-50 text-rose-600 rounded-lg hover:bg-rose-100 cursor-pointer"
+                      onClick={() => handleCancelAppointment(apt)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium bg-rose-50 text-rose-600 border border-rose-200 rounded-lg hover:bg-rose-100 cursor-pointer"
                     >
-                      Cancel
+                      <XCircle className="w-3.5 h-3.5" /> Cancel Booking
                     </button>
                   )}
                 </div>
@@ -271,64 +363,140 @@ export default function PatientDashboard() {
         </div>
       </div>
 
-      {/* Booking Form Modal */}
+      {/* Booking & Payment Form Modal */}
       {selectedDoctor && (
-        <div className="fixed inset-0 bg-black/40 flex items-center justify-center p-4 z-50">
-          <div className="bg-white rounded-xl max-w-md w-full p-6 shadow-xl">
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50 overflow-y-auto">
+          <div className="bg-white rounded-xl max-w-md w-full p-6 shadow-xl my-8">
             <h3 className="text-lg font-bold text-slate-900">
-              Book Appointment with Dr. {selectedDoctor.name}
+              Book & Pay — Dr. {selectedDoctor.name}
             </h3>
-            <p className="text-xs text-slate-500 mb-4">{selectedDoctor.clinicName} • {selectedDoctor.clinicAddress}</p>
+            <p className="text-xs text-slate-500 mb-4">
+              {selectedDoctor.clinicName} • Fee:{' '}
+              <span className="font-bold text-teal-700">₹{selectedDoctor.consultationFee || 500}</span>
+            </p>
 
-            <form onSubmit={handleBookSubmit} className="space-y-4">
+            <form onSubmit={handleBookSubmit} className="space-y-3.5">
               <div>
-                <label className="block text-sm font-medium text-slate-700 mb-1">Consultation Mode</label>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Consultation Mode</label>
                 <select
                   className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white"
                   value={bookingForm.consultationType}
-                  onChange={(e) => setBookingForm({ ...bookingForm, consultationType: e.target.value })}
+                  onChange={(e) => handleModeChange(e.target.value)}
                 >
                   <option value="In-Clinic Visit">🏥 In-Clinic Visit (Visit Doctor's Clinic)</option>
                   <option value="Online Tele-Consultation">💻 Online Tele-Consultation (From Home)</option>
                 </select>
               </div>
 
-              <div>
-                <label className="block text-sm font-medium text-slate-700 mb-1">Select Date</label>
-                <input
-                  type="date"
-                  required
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm"
-                  value={bookingForm.appointmentDate}
-                  onChange={(e) => setBookingForm({ ...bookingForm, appointmentDate: e.target.value })}
-                />
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">Select Date</label>
+                  <input
+                    type="date"
+                    required
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm"
+                    value={bookingForm.appointmentDate}
+                    onChange={(e) => setBookingForm({ ...bookingForm, appointmentDate: e.target.value })}
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">Arrival / Time Slot</label>
+                  <select
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white"
+                    value={bookingForm.timeSlot}
+                    onChange={(e) => setBookingForm({ ...bookingForm, timeSlot: e.target.value })}
+                  >
+                    <option>10:00 AM</option>
+                    <option>11:30 AM</option>
+                    <option>02:00 PM</option>
+                    <option>04:30 PM</option>
+                    <option>06:00 PM</option>
+                  </select>
+                </div>
               </div>
 
               <div>
-                <label className="block text-sm font-medium text-slate-700 mb-1">Arrival / Time Slot</label>
-                <select
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white"
-                  value={bookingForm.timeSlot}
-                  onChange={(e) => setBookingForm({ ...bookingForm, timeSlot: e.target.value })}
-                >
-                  <option>10:00 AM</option>
-                  <option>11:30 AM</option>
-                  <option>02:00 PM</option>
-                  <option>04:30 PM</option>
-                  <option>06:00 PM</option>
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-sm font-medium text-slate-700 mb-1">Symptoms / Reason</label>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Symptoms / Reason</label>
                 <textarea
                   required
-                  rows="3"
+                  rows="2"
                   placeholder="Describe your health concern..."
                   className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm"
                   value={bookingForm.symptoms}
                   onChange={(e) => setBookingForm({ ...bookingForm, symptoms: e.target.value })}
                 />
+              </div>
+
+              {/* Payment Options */}
+              <div className="bg-slate-50 p-3.5 rounded-xl border border-slate-200 space-y-2.5">
+                <label className="block text-xs font-bold text-slate-700">
+                  Payment Option (₹{selectedDoctor.consultationFee || 500})
+                </label>
+
+                <div className="grid grid-cols-1 gap-2 text-xs">
+                  {bookingForm.consultationType === 'In-Clinic Visit' && (
+                    <label className="flex items-center gap-2 p-2 bg-white border rounded-lg cursor-pointer">
+                      <input
+                        type="radio"
+                        name="dashPayMethod"
+                        checked={bookingForm.paymentMethod === 'Pay at Clinic'}
+                        onChange={() => setBookingForm({ ...bookingForm, paymentMethod: 'Pay at Clinic' })}
+                      />
+                      <Wallet className="w-4 h-4 text-amber-600" />
+                      <span className="font-medium">Pay at Clinic (Cash / QR on Visit)</span>
+                    </label>
+                  )}
+
+                  <label className="flex items-center gap-2 p-2 bg-white border rounded-lg cursor-pointer">
+                    <input
+                      type="radio"
+                      name="dashPayMethod"
+                      checked={bookingForm.paymentMethod === 'UPI / QR'}
+                      onChange={() => setBookingForm({ ...bookingForm, paymentMethod: 'UPI / QR' })}
+                    />
+                    <Smartphone className="w-4 h-4 text-teal-600" />
+                    <span className="font-medium">Pay Online via UPI (GPay / PhonePe)</span>
+                  </label>
+
+                  <label className="flex items-center gap-2 p-2 bg-white border rounded-lg cursor-pointer">
+                    <input
+                      type="radio"
+                      name="dashPayMethod"
+                      checked={bookingForm.paymentMethod === 'Debit / Credit Card'}
+                      onChange={() => setBookingForm({ ...bookingForm, paymentMethod: 'Debit / Credit Card' })}
+                    />
+                    <CreditCard className="w-4 h-4 text-indigo-600" />
+                    <span className="font-medium">Pay Online via Debit / Credit Card</span>
+                  </label>
+                </div>
+
+                {bookingForm.paymentMethod === 'UPI / QR' && (
+                  <input
+                    type="text"
+                    placeholder="Enter UPI ID (e.g., mohit@okicici)"
+                    value={upiId}
+                    onChange={(e) => setUpiId(e.target.value)}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs bg-white"
+                  />
+                )}
+
+                {bookingForm.paymentMethod === 'Debit / Credit Card' && (
+                  <div className="space-y-2">
+                    <input
+                      type="text"
+                      maxLength="16"
+                      placeholder="Card Number (16 digits)"
+                      value={cardNumber}
+                      onChange={(e) => setCardNumber(e.target.value)}
+                      className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs bg-white"
+                    />
+                    <div className="grid grid-cols-2 gap-2">
+                      <input type="text" placeholder="MM/YY" className="px-3 py-1.5 border border-slate-300 rounded-lg text-xs bg-white" />
+                      <input type="password" maxLength="3" placeholder="CVV" className="px-3 py-1.5 border border-slate-300 rounded-lg text-xs bg-white" />
+                    </div>
+                  </div>
+                )}
               </div>
 
               <div className="flex justify-end gap-2 pt-2">
@@ -337,13 +505,15 @@ export default function PatientDashboard() {
                   onClick={() => setSelectedDoctor(null)}
                   className="px-4 py-2 text-sm text-slate-600 hover:bg-slate-100 rounded-lg cursor-pointer"
                 >
-                  Cancel
+                  Close
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 text-sm bg-teal-600 text-white rounded-lg hover:bg-teal-700 font-medium cursor-pointer"
+                  className="px-5 py-2 text-sm bg-teal-600 text-white rounded-lg hover:bg-teal-700 font-semibold cursor-pointer"
                 >
-                  Confirm Booking
+                  {bookingForm.paymentMethod === 'Pay at Clinic'
+                    ? 'Confirm Clinic Booking'
+                    : `Pay ₹${selectedDoctor.consultationFee || 500} & Book`}
                 </button>
               </div>
             </form>
@@ -379,26 +549,26 @@ export default function PatientDashboard() {
             </div>
 
             <div className="py-4">
-              <p className="text-xs font-semibold text-slate-400 uppercase">Diagnosis</p>
-              <p className="text-base font-bold text-slate-900 mt-0.5">{selectedRx.diagnosis}</p>
+              <p className="text-xs font-semibold text-slate-400">DIAGNOSIS</p>
+              <p className="text-base font-bold text-slate-900 mt-1">{selectedRx.diagnosis}</p>
             </div>
 
             <div className="py-2">
-              <p className="text-xs font-semibold text-slate-400 uppercase mb-2">Prescribed Medicines (Rx)</p>
-              <table className="w-full text-left text-sm border border-slate-200">
-                <thead className="bg-slate-50 text-slate-600 border-b border-slate-200">
+              <p className="text-xs font-semibold text-slate-400 mb-2">PRESCRIBED MEDICINES (Rx)</p>
+              <table className="w-full text-left border border-slate-200 text-sm">
+                <thead className="bg-slate-50 text-xs text-slate-600">
                   <tr>
-                    <th className="px-3 py-2">Medicine</th>
-                    <th className="px-3 py-2">Dosage</th>
-                    <th className="px-3 py-2">Duration</th>
+                    <th className="py-2 px-3 border-b">Medicine Name</th>
+                    <th className="py-2 px-3 border-b">Dosage</th>
+                    <th className="py-2 px-3 border-b">Duration</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200">
                   {selectedRx.medicines.map((med, i) => (
                     <tr key={i}>
-                      <td className="px-3 py-2 font-medium text-slate-900">{med.name}</td>
-                      <td className="px-3 py-2 text-slate-600">{med.dosage}</td>
-                      <td className="px-3 py-2 text-slate-600">{med.duration}</td>
+                      <td className="py-2 px-3 font-medium text-slate-900">{med.name}</td>
+                      <td className="py-2 px-3 text-slate-700">{med.dosage}</td>
+                      <td className="py-2 px-3 text-slate-700">{med.duration}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -407,24 +577,23 @@ export default function PatientDashboard() {
 
             {selectedRx.advice && (
               <div className="mt-4 bg-slate-50 p-3 rounded-lg border border-slate-200 text-sm">
-                <span className="font-semibold text-slate-700">Doctor's Advice: </span>
+                <span className="font-semibold text-slate-700">Doctor Advice: </span>
                 <span className="text-slate-600">{selectedRx.advice}</span>
               </div>
             )}
 
             <div className="flex justify-end gap-3 mt-6 pt-4 border-t border-slate-200">
               <button
-                onClick={() => window.print()}
-                className="flex items-center gap-1.5 px-4 py-2 bg-teal-600 text-white text-sm font-medium rounded-lg hover:bg-teal-700 cursor-pointer"
-              >
-                <Printer className="w-4 h-4" />
-                Print / Save PDF
-              </button>
-              <button
                 onClick={() => setSelectedRx(null)}
                 className="px-4 py-2 text-sm text-slate-600 hover:bg-slate-100 rounded-lg cursor-pointer"
               >
                 Close
+              </button>
+              <button
+                onClick={() => window.print()}
+                className="flex items-center gap-2 px-4 py-2 text-sm bg-teal-600 text-white rounded-lg hover:bg-teal-700 font-medium cursor-pointer"
+              >
+                <Printer className="w-4 h-4" /> Print Slip
               </button>
             </div>
           </div>

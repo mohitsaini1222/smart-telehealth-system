@@ -1,10 +1,17 @@
 const express = require('express');
 const dotenv = require('dotenv');
 const cors = require('cors');
+const path = require('path');
+const fs = require('fs');
 const connectDB = require('./config/db');
 
 dotenv.config();
 connectDB();
+
+const uploadDir = path.join(__dirname, 'uploads');
+if (!fs.existsSync(uploadDir)) {
+  fs.mkdirSync(uploadDir);
+}
 
 const app = express();
 
@@ -15,6 +22,7 @@ app.use(
   })
 );
 app.use(express.json());
+app.use('/uploads', express.static(uploadDir));
 
 // API Routes
 app.use('/api/health', require('./routes/healthRoutes'));

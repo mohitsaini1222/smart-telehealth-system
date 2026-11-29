@@ -42,7 +42,7 @@ const getDoctorProfileById = async (req, res) => {
   }
 };
 
-// @desc    Update Doctor Clinic Profile & Photos
+// @desc    Update Doctor Clinic Profile, Photos & Medical Credentials
 // @route   PUT /api/appointments/doctor-profile
 const updateDoctorClinicProfile = async (req, res) => {
   try {
@@ -60,6 +60,8 @@ const updateDoctorClinicProfile = async (req, res) => {
       clinicAddress,
       aboutClinic,
       clinicPhotos,
+      licenseNumber,
+      certificateUrl,
     } = req.body;
 
     if (specialization) doctor.specialization = specialization;
@@ -70,6 +72,8 @@ const updateDoctorClinicProfile = async (req, res) => {
     if (clinicAddress) doctor.clinicAddress = clinicAddress;
     if (aboutClinic) doctor.aboutClinic = aboutClinic;
     if (Array.isArray(clinicPhotos)) doctor.clinicPhotos = clinicPhotos;
+    if (licenseNumber !== undefined) doctor.licenseNumber = licenseNumber;
+    if (certificateUrl !== undefined) doctor.certificateUrl = certificateUrl;
 
     await doctor.save();
     res.json(doctor);
@@ -102,17 +106,26 @@ const addDoctorReview = async (req, res) => {
   }
 };
 
-// @desc    Book a new appointment (with Double-Booking Prevention)
+// @desc    Book a new appointment (with Double-Booking Prevention & Payment Details)
 // @route   POST /api/appointments
 const bookAppointment = async (req, res) => {
   try {
-    const { doctorId, appointmentDate, timeSlot, consultationType, symptoms } = req.body;
+    const {
+      doctorId,
+      appointmentDate,
+      timeSlot,
+      consultationType,
+      symptoms,
+      paymentMethod,
+      paymentStatus,
+      transactionId,
+    } = req.body;
 
     if (!doctorId || !appointmentDate || !timeSlot || !symptoms) {
       return res.status(400).json({ message: 'Please fill all appointment details' });
     }
 
-    // Prevent Double Booking on same date + time slot
+    // Prevent Double Booking (Cancelled slots are automatically freed)
     const existingSlot = await Appointment.findOne({
       doctor: doctorId,
       appointmentDate,
@@ -126,6 +139,8 @@ const bookAppointment = async (req, res) => {
       });
     }
 
+    const doctor = await User.findById(doctorId);
+
     const appointment = await Appointment.create({
       patient: req.user._id,
       doctor: doctorId,
@@ -133,6 +148,10 @@ const bookAppointment = async (req, res) => {
       timeSlot,
       consultationType: consultationType || 'In-Clinic Visit',
       symptoms,
+      amountPaid: doctor ? doctor.consultationFee : 500,
+      paymentMethod: paymentMethod || 'Pay at Clinic',
+      paymentStatus: paymentStatus || 'Pending',
+      transactionId: transactionId || '',
     });
 
     res.status(201).json(appointment);
@@ -161,7 +180,7 @@ const getMyAppointments = async (req, res) => {
   }
 };
 
-// @desc    Update appointment status (Doctor or Patient cancel)
+// @desc    Update appointment status (Doctor or Patient cancel with automatic refund flag)
 // @route   PUT /api/appointments/:id/status
 const updateAppointmentStatus = async (req, res) => {
   try {
@@ -177,6 +196,12 @@ const updateAppointmentStatus = async (req, res) => {
     }
 
     appointment.status = status;
+
+    // If paid online and cancelled, mark payment as Refunded
+    if (status === 'Cancelled' && appointment.paymentStatus === 'Paid') {
+      appointment.paymentStatus = 'Refunded';
+    }
+
     await appointment.save();
 
     res.json(appointment);
