@@ -24,12 +24,14 @@ const registerUser = async (req, res) => {
     }
 
     const user = await User.create({
-      name,
-      email,
-      password,
-      role: role || 'patient',
-      specialization: role === 'doctor' ? specialization || 'General Physician' : undefined,
-    });
+  name,
+  email,
+  password,
+  role: role === 'doctor' ? 'doctor' : 'patient',
+  specialization: role === 'doctor'
+    ? specialization || 'General Physician'
+    : undefined,
+});
 
     if (user) {
       res.status(201).json({

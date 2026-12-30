@@ -1,3 +1,4 @@
+
 import { BrowserRouter as Router, Routes, Route } from 'react-router-dom';
 import { AuthProvider } from './context/AuthContext';
 import Navbar from './components/Navbar';
@@ -5,7 +6,9 @@ import ProtectedRoute from './components/ProtectedRoute';
 
 import Home from './pages/Home';
 import Login from './pages/auth/Login';
+import AdminLogin from './pages/auth/AdminLogin';
 import Register from './pages/auth/Register';
+
 import PatientDashboard from './pages/patient/PatientDashboard';
 import DoctorProfileView from './pages/patient/DoctorProfileView';
 import DoctorDashboard from './pages/doctor/DoctorDashboard';
@@ -17,11 +20,15 @@ export default function App() {
       <Router>
         <div className="min-h-screen bg-slate-50 text-slate-900">
           <Navbar />
+
           <Routes>
+            {/* Public Routes */}
             <Route path="/" element={<Home />} />
             <Route path="/login" element={<Login />} />
+            <Route path="/admin/login" element={<AdminLogin />} />
             <Route path="/register" element={<Register />} />
 
+            {/* Patient Routes */}
             <Route
               path="/patient/dashboard"
               element={
@@ -30,6 +37,7 @@ export default function App() {
                 </ProtectedRoute>
               }
             />
+
             <Route
               path="/patient/doctor/:id"
               element={
@@ -38,6 +46,8 @@ export default function App() {
                 </ProtectedRoute>
               }
             />
+
+            {/* Doctor Routes */}
             <Route
               path="/doctor/dashboard"
               element={
@@ -46,6 +56,8 @@ export default function App() {
                 </ProtectedRoute>
               }
             />
+
+            {/* Admin Routes */}
             <Route
               path="/admin/dashboard"
               element={
